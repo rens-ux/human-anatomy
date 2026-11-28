@@ -4,7 +4,7 @@ Usage: python -I -X utf8 tools/build_data.py <download_dir> <out_dir>
   <download_dir> holds manifest.json, en.json, la.json and std/standard_<system>_<chunk>.glb
 Writes <out_dir>/catalog.js (all names, groups, quiz units) and <out_dir>/geo-<system>.js (geometry per layer).
 """
-import base64, json, re, sys, os
+import base64, glob, json, re, sys, os
 from collections import defaultdict, Counter
 
 src, out = sys.argv[1], sys.argv[2]
@@ -423,6 +423,7 @@ for i, u in enumerate(units):
 units = [u for u in units if u['sys'] != 'regions']
 
 # ---------- write files ----------
+MAX_FILE_BYTES = 20 * 1024 * 1024
 systems_out = []
 for sid, label, on, opac in SYSTEMS:
     chunks = []
@@ -430,14 +431,24 @@ for sid, label, on, opac in SYSTEMS:
         if c['system'] != sid: continue
         f = os.path.join(src, 'std', c['files']['standard']['path'].replace('/', '_'))
         chunks.append({'meshStart': c['meshStart'], 'meshCount': c['meshCount'], 'glb': base64.b64encode(open(f, 'rb').read()).decode()})
-    with open(os.path.join(out, f'geo-{sid}.js'), 'w', encoding='utf8') as fh:
-        fh.write('/* Z-Anatomy (from BodyParts3D), CC BY-SA 4.0. See README.md */\n')
-        fh.write(f'window.ANATOMY_GEO && window.ANATOMY_GEO({json.dumps(sid)}, ')
-        json.dump(chunks, fh, separators=(',', ':')); fh.write(');\n')
+    # Split big layers over several files (geo-<sys>.js, geo-<sys>-2.js, ...): Cloudflare caps assets at 25 MiB
+    groups, size = [[]], 0
+    for c in chunks:
+        if groups[-1] and size + len(c['glb']) > MAX_FILE_BYTES: groups.append([]); size = 0
+        groups[-1].append(c); size += len(c['glb'])
+    for old in glob.glob(os.path.join(out, f'geo-{sid}-*.js')): os.remove(old)
+    geo_bytes = 0
+    for k, group in enumerate(groups, 1):
+        fn = os.path.join(out, f'geo-{sid}.js' if k == 1 else f'geo-{sid}-{k}.js')
+        with open(fn, 'w', encoding='utf8') as fh:
+            fh.write('/* Z-Anatomy (from BodyParts3D), CC BY-SA 4.0. See README.md */\n')
+            fh.write(f'window.ANATOMY_GEO && window.ANATOMY_GEO({json.dumps(sid)}, ')
+            json.dump(group, fh, separators=(',', ':')); fh.write(f', {k}, {len(groups)});\n')
+        geo_bytes += os.path.getsize(fn)
     n_core = sum(1 for u in units if u['sys'] == sid and u['core'])
     n_all = sum(1 for u in units if u['sys'] == sid and u['quiz'])
     systems_out.append({'id': sid, 'label': label, 'on': on, 'opacity': opac, 'core': n_core, 'all': n_all,
-                        'kb': os.path.getsize(os.path.join(out, f'geo-{sid}.js')) // 1024})
+                        'kb': geo_bytes // 1024})
     print(f'{sid:15} basis {n_core:4}  alles {n_all:4}  {systems_out[-1]["kb"]} KB')
 
 with open(os.path.join(out, 'catalog.js'), 'w', encoding='utf8') as fh:

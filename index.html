@@ -295,10 +295,10 @@ new ResizeObserver(resize).observe(canvas.parentElement);
 const root = new THREE.Group(); scene.add(root);
 const pickables = [];
 
-/* ---------------- Geometry loading (one file per layer, on demand) ---------------- */
+/* ---------------- Geometry loading (per layer, on demand; big layers are split into geo-<sys>.js, geo-<sys>-2.js, …) ---------------- */
 let loader;
 const geoWaiters = {};
-window.ANATOMY_GEO = (sys, chunks) => geoWaiters[sys]?.(chunks);
+window.ANATOMY_GEO = (sys, chunks, part = 1, total = 1) => geoWaiters[sys]?.(chunks, part, total);
 function b64ToBuf(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
 
 function splitChunk(mesh, meshStart, meshCount) {
@@ -342,13 +342,13 @@ function loadLayer(sys) {
   if (L.loading) return L.loading;
   renderLayers();
   L.loading = new Promise((resolve, reject) => {
-    geoWaiters[sys] = async (chunks) => {
+    geoWaiters[sys] = async (chunks, part, total) => {
       try {
         await MeshoptDecoder.ready;
         loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
         let n = 0;
         for (const chunk of chunks) {
-          toast(`${SYS[sys].label} laden… ${Math.round((++n / chunks.length) * 100)}%`);
+          toast(`${SYS[sys].label} laden… ${Math.round(((part - 1 + ++n / chunks.length) / total) * 100)}%`);
           const gltf = await loader.parseAsync(b64ToBuf(chunk.glb), '');
           gltf.scene.updateMatrixWorld(true);
           let srcMesh; gltf.scene.traverse((o) => { if (o.isMesh) srcMesh = o; });
@@ -363,16 +363,18 @@ function loadLayer(sys) {
           srcMesh.geometry.dispose();
           await new Promise((r) => setTimeout(r));
         }
+        if (part < total) { inject(0, part + 1); return; }
         L.loaded = true; toast(null); delete geoWaiters[sys];
         refresh(); renderLayers(); resolve();
       } catch (e) { reject(e); }
     };
-    const inject = (attempt) => {
+    const inject = (attempt, part = 1) => {
       const s = document.createElement('script');
-      s.src = `data/geo-${sys}.js` + (attempt ? `?retry=${attempt}` : '');
+      s.src = `data/geo-${sys}${part > 1 ? '-' + part : ''}.js` + (attempt ? `?retry=${attempt}` : '');
+      s.onload = () => s.remove();
       s.onerror = () => {
         s.remove();
-        if (attempt < 2) return setTimeout(() => inject(attempt + 1), 400);
+        if (attempt < 2) return setTimeout(() => inject(attempt + 1, part), 400);
         toast(`Kon ${SYS[sys].label} niet laden`); L.loading = null; renderLayers(); reject(new Error(`${sys} kon niet laden`));
       };
       document.body.append(s);
