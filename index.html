@@ -1,0 +1,937 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Osteo — 3D Anatomie</title>
+<style>
+  :root {
+    --bg: #0d1014; --panel: #151a20; --panel-2: #1c222a; --line: #2a323c;
+    --text: #e8ecf0; --muted: #8b96a3; --accent: #4fd1c5; --accent-ink: #062b28;
+    --good: #3ecf8e; --bad: #ff5d5d; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  #app { display: grid; grid-template-columns: 350px 1fr; height: 100%; }
+  #side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  #stage { position: relative; min-width: 0; min-height: 0; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  header { padding: 14px 18px 12px; border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: baseline; gap: 8px; }
+  .brand h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
+  .brand span { color: var(--muted); font-size: 12px; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 12px; background: var(--bg); padding: 4px; border-radius: 9px; }
+  .tabs button { border: 0; background: transparent; padding: 7px; border-radius: 6px; color: var(--muted); font-weight: 600; }
+  .tabs button.on { background: var(--panel-2); color: var(--text); box-shadow: 0 1px 0 #ffffff10 inset; }
+  .prefs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .prefs .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
+
+  .pane { flex: 1; overflow: auto; padding: 14px 18px 20px; min-height: 0; }
+  .pane[hidden] { display: none; }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 16px 0 8px; font-weight: 600; }
+  .label:first-child { margin-top: 0; }
+
+  input[type=search] { width: 100%; background: var(--bg); border: 1px solid var(--line); color: var(--text);
+    padding: 9px 11px; border-radius: 8px; font: inherit; outline: none; }
+  input[type=search]:focus { border-color: var(--accent); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 5px 11px; font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  .chip.on { border-color: var(--accent); color: var(--text); background: #4fd1c51a; }
+  .chip small { opacity: .7; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+
+  .toggle { display: flex; align-items: center; justify-content: space-between; padding: 7px 0; color: var(--text); gap: 10px; }
+  .toggle input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+
+  .btn { border: 1px solid var(--line); background: var(--panel-2); padding: 8px 12px; border-radius: 8px; font-weight: 600; }
+  .btn:hover:not(:disabled) { border-color: #3a4552; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.ghost { background: transparent; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row .btn { flex: 1; }
+
+  .card { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+  .card h2 { margin: 0 0 2px; font-size: 17px; line-height: 1.25; }
+  .card .alt { color: var(--accent); font-size: 13px; margin-bottom: 4px; font-style: italic; }
+  .card .meta { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  .card p { margin: 0 0 12px; color: #c4ccd5; }
+  .empty { color: var(--muted); font-size: 13px; }
+
+  .grp { margin-top: 6px; }
+  .grp > summary { list-style: none; cursor: pointer; font-weight: 600; padding: 6px 0; display: flex; gap: 6px; }
+  .grp > summary::-webkit-details-marker { display: none; }
+  .grp > summary::before { content: "▸"; color: var(--muted); transition: transform .15s; display: inline-block; }
+  .grp[open] > summary::before { transform: rotate(90deg); }
+  .grp > summary span:first-child { flex: 1; }
+  .grp > summary .n { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .sub { font-size: 11px; color: var(--muted); margin: 8px 0 2px 16px; text-transform: uppercase; letter-spacing: .06em; }
+  .item { display: flex; width: 100%; text-align: left; border: 0; background: transparent; padding: 5px 8px 5px 16px; border-radius: 6px; color: #cfd6de; gap: 8px; align-items: center; }
+  .item:hover { background: #ffffff08; }
+  .item.on { background: #4fd1c522; color: var(--text); }
+  .item span.nm { flex: 1; }
+  .side { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+
+  .mode { display: grid; gap: 8px; }
+  .mode button { text-align: left; border: 1px solid var(--line); background: var(--panel-2); border-radius: var(--radius); padding: 11px 13px; }
+  .mode button b { display: block; margin-bottom: 2px; }
+  .mode button span { color: var(--muted); font-size: 13px; }
+  .mode button.on { border-color: var(--accent); background: #4fd1c514; }
+  .seg { display: flex; background: var(--bg); padding: 3px; border-radius: 8px; gap: 3px; }
+  .seg button { flex: 1; border: 0; background: transparent; padding: 5px 6px; border-radius: 6px; color: var(--muted); font-weight: 600; font-size: 13px; }
+  .seg button.on { background: var(--panel-2); color: var(--text); }
+
+  .qhead { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); }
+  .qhead b { color: var(--text); }
+  .bar { height: 4px; background: var(--bg); border-radius: 4px; overflow: hidden; margin: 8px 0 14px; }
+  .bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  .prompt { font-size: 13px; color: var(--muted); }
+  .prompt-name { font-size: 21px; font-weight: 700; margin: 4px 0 2px; line-height: 1.2; }
+  .opts { display: grid; gap: 8px; margin-top: 12px; }
+  .opt { text-align: left; border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px; padding: 10px 12px; display: flex; gap: 10px; }
+  .opt kbd { color: var(--muted); font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; align-self: center; }
+  .opt:hover:not(:disabled) { border-color: #3a4552; }
+  .opt.good { border-color: var(--good); background: #3ecf8e1c; opacity: 1; }
+  .opt.bad { border-color: var(--bad); background: #ff5d5d1c; opacity: 1; }
+  .feedback { margin-top: 12px; padding: 10px 12px; border-radius: 8px; font-weight: 600; }
+  .feedback.good { background: #3ecf8e1c; color: var(--good); }
+  .feedback.bad { background: #ff5d5d1c; color: #ff8a8a; }
+  .feedback small { display: block; font-weight: 400; color: #c4ccd5; margin-top: 2px; }
+  .big { font-size: 44px; font-weight: 800; letter-spacing: -.02em; }
+
+  /* Stage overlays */
+  #tip { position: absolute; pointer-events: none; background: #0b0e12e8; border: 1px solid var(--line); padding: 5px 9px; border-radius: 6px;
+    font-size: 13px; white-space: nowrap; transform: translate(12px, 12px); z-index: 3; }
+  #tip i { color: var(--muted); }
+  #banner { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); background: #0b0e12e0; border: 1px solid var(--line);
+    padding: 10px 18px; border-radius: 10px; text-align: center; max-width: calc(100% - 32px); backdrop-filter: blur(6px); }
+  #banner .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  #banner .v { font-size: 18px; font-weight: 700; }
+  #layers { position: absolute; top: 14px; left: 14px; background: #121720ee; border: 1px solid var(--line); border-radius: 12px;
+    padding: 10px 12px; width: 236px; backdrop-filter: blur(6px); z-index: 2; }
+  #layers:not([open]) { width: auto; padding: 7px 12px; }
+  #layers:not([open]) > summary { gap: 10px; }
+  #layers > summary { list-style: none; cursor: pointer; font-weight: 700; font-size: 13px; display: flex; justify-content: space-between; }
+  #layers > summary::-webkit-details-marker { display: none; }
+  #layers > summary::after { content: "▾"; color: var(--muted); }
+  #layers:not([open]) > summary::after { content: "▸"; }
+  .layer { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 8px; margin-top: 8px; }
+  .layer label { display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 13px; }
+  .layer input[type=checkbox] { accent-color: var(--accent); }
+  .layer .st { font-size: 11px; color: var(--muted); text-align: right; }
+  .layer input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); height: 14px; margin: 0; }
+  .layer input[type=range][hidden] { display: none; }
+  #tools { position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
+  #tools button { width: 38px; height: 38px; border-radius: 9px; border: 1px solid var(--line); background: #151a20e6; display: grid; place-items: center; }
+  #tools button.on { border-color: var(--accent); color: var(--accent); }
+  #tools svg { width: 18px; height: 18px; }
+  #views { position: absolute; left: 14px; bottom: 14px; display: flex; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 80px); }
+  #views button { border: 1px solid var(--line); background: #151a20e6; padding: 6px 10px; border-radius: 8px; font-size: 12px; color: var(--muted); }
+  #views button:hover { color: var(--text); }
+  #loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 5; }
+  #loading div { text-align: center; color: var(--muted); }
+  #loading b { display: block; color: var(--text); font-size: 16px; margin-bottom: 6px; }
+  #toast { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); background: #0b0e12f0; border: 1px solid var(--line);
+    padding: 8px 14px; border-radius: 8px; font-size: 13px; z-index: 4; }
+  .hint { position: absolute; top: 14px; right: 14px; color: var(--muted); font-size: 12px; background: #0b0e12c0; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); max-width: 260px; }
+  footer { padding: 10px 18px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+  footer a { color: var(--muted); }
+
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
+    #side { order: 2; border-right: 0; border-top: 1px solid var(--line); }
+    #stage { order: 1; }
+    header { padding: 10px 16px 8px; }
+    .hint, footer { display: none; }
+    #layers { width: 200px; top: 8px; left: 8px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <header>
+      <div class="brand"><h1>Osteo</h1><span>3D anatomie: verkennen &amp; overhoren</span></div>
+      <div class="tabs" role="tablist">
+        <button id="tabExplore" class="on" role="tab">Verkennen</button>
+        <button id="tabQuiz" role="tab">Quiz</button>
+      </div>
+      <div class="prefs">
+        <div><div class="k">Detailniveau</div><div class="seg" id="segLevel"><button data-v="core">Basis</button><button data-v="all">Alles</button></div></div>
+        <div><div class="k">Namen</div><div class="seg" id="segLang"><button data-v="en">Engels</button><button data-v="la">Latijn</button></div></div>
+      </div>
+    </header>
+
+    <section class="pane" id="paneExplore">
+      <div id="info"></div>
+      <div class="label">Zoeken</div>
+      <input type="search" id="search" placeholder="Zoek in alle stelsels… (bv. femur, nervus vagus, lever)">
+      <div class="label">Lijst</div>
+      <div class="chips" id="listSys"></div>
+      <div id="list" style="margin-top:6px"></div>
+    </section>
+
+    <section class="pane" id="paneQuiz" hidden></section>
+
+    <footer>Model: <a href="https://www.z-anatomy.com/" target="_blank" rel="noopener">Z-Anatomy</a> (BodyParts3D, DBCLS), CC BY-SA 4.0. Links/rechts = de eigen kant van het lichaam.</footer>
+  </aside>
+
+  <main id="stage">
+    <canvas id="c"></canvas>
+    <details id="layers" open><summary>Lagen</summary><div id="layerRows"></div></details>
+    <div id="tip" hidden></div>
+    <div id="banner" hidden><div class="k"></div><div class="v"></div></div>
+    <div class="hint" id="hint">Slepen = draaien · Scrollen = zoomen · Rechts slepen = verschuiven · Dubbelklik = inzoomen</div>
+    <div id="views"></div>
+    <div id="tools">
+      <button id="btnXray" title="Röntgen (alles doorzichtig)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18" opacity=".5"/></svg></button>
+      <button id="btnSpin" title="Automatisch draaien"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
+      <button id="btnReset" title="Beeld herstellen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4M17 12h4M12 3v4M12 17v4"/><circle cx="12" cy="12" r="4"/></svg></button>
+    </div>
+    <div id="toast" hidden></div>
+    <div id="loading"><div><b>Model laden…</b><span id="loadMsg">Even geduld</span></div></div>
+  </main>
+</div>
+
+<script src="data/catalog.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const A = window.ANATOMY;
+const $ = (s) => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const k of kids) if (k !== '' && k != null) e.append(k);
+  return e;
+};
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('osteo-' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('osteo-' + k, JSON.stringify(v)); } catch {} },
+};
+
+const SYS = Object.fromEntries(A.systems.map((s) => [s.id, s]));
+const SYS_COLOR = { skeletal: '#e9dfc8', visceral: '#df9b85', cardiovascular: '#c9332e', nervous: '#f0cb45', lymphoid: '#86bd52', muscular: '#b8483e', regions: '#e0ad92' };
+const QUIZ_SYS = A.systems.filter((s) => s.id !== 'regions');
+const SIDE_NL = { left: 'links', right: 'rechts' };
+const COLORS = {
+  hover: new THREE.Color('#fff4d6'), selected: new THREE.Color('#4fd1c5'),
+  target: new THREE.Color('#ffb547'), good: new THREE.Color('#3ecf8e'), bad: new THREE.Color('#ff5d5d'),
+};
+
+/* ---------------- Catalog: parts (meshes) and units (named things) ---------------- */
+const parts = A.parts.map((p, i) => ({ ...p, i, objs: [], baseColor: new THREE.Color(p.color), mat: null, core: null, leaf: null }));
+const units = A.units.map((u, i) => ({ ...u, i, key: 'u' + i }));
+const partByMesh = new Map();
+parts.forEach((p) => p.meshes.forEach((m) => partByMesh.set(m, p)));
+for (const u of units) for (const pi of u.parts) {
+  const p = parts[pi];
+  if (u.core) p.core = u;
+  if (!p.leaf || u.parts.length < p.leaf.parts.length) p.leaf = u;
+}
+for (const p of parts) if (p.leaf) p.leaf.isLeaf = true;
+
+const state = {
+  tab: 'explore', level: store.get('level', 'core'), lang: store.get('lang', 'en'),
+  layers: Object.fromEntries(A.systems.map((s) => [s.id, { on: s.on, opacity: s.opacity, loaded: false, loading: null }])),
+  hover: null, selected: null, xray: false, isolated: null, hidden: new Set(),
+  marks: new Map(),      // unit -> 'target' | 'good' | 'bad'
+  ghost: new Set(),      // parts forced see-through (occluders)
+  quizSys: null, quizUnits: null, dimOthers: false, revealOthers: false, listSys: 'skeletal',
+};
+
+const levelUnits = () => units.filter((u) => (state.level === 'core' ? u.core : u.isLeaf));
+const unitOfPart = (p) => (state.level === 'core' ? p.core || p.leaf : p.leaf);
+const uname = (u) => (state.lang === 'la' && u.la ? u.la : u.name);
+const ualt = (u) => (state.lang === 'la' ? u.name : u.la);
+const label = (u) => (u.side ? `${uname(u)} (${SIDE_NL[u.side]})` : uname(u));
+
+/* ---------------- Renderer ---------------- */
+const canvas = $('#c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0d1014');
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+const key = new THREE.DirectionalLight('#fff6ea', 1.6); key.position.set(1.5, 3, 2.5); scene.add(key);
+const rim = new THREE.DirectionalLight('#9fc8ff', 0.7); rim.position.set(-2, 2, -2.5); scene.add(rim);
+scene.add(new THREE.HemisphereLight('#dfe8f0', '#1a1410', 0.5));
+{
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'); const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grd.addColorStop(0, 'rgba(79,209,197,0.16)'); grd.addColorStop(1, 'rgba(79,209,197,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; scene.add(floor);
+}
+const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 50);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minDistance = 0.05; controls.maxDistance = 6; controls.autoRotateSpeed = 1.2;
+const HOME = { pos: new THREE.Vector3(0, 1.0, 3.6), target: new THREE.Vector3(0, 0.88, 0) };
+camera.position.copy(HOME.pos); controls.target.copy(HOME.target);
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas.parentElement);
+const root = new THREE.Group(); scene.add(root);
+const pickables = [];
+
+/* ---------------- Geometry loading (one file per layer, on demand) ---------------- */
+let loader;
+const geoWaiters = {};
+window.ANATOMY_GEO = (sys, chunks) => geoWaiters[sys]?.(chunks);
+function b64ToBuf(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
+
+function splitChunk(mesh, meshStart, meshCount) {
+  const g = mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal, ids = g.attributes._id, index = g.index;
+  mesh.updateWorldMatrix(true, false);
+  const mat = mesh.matrixWorld, nmat = new THREE.Matrix3().getNormalMatrix(mat);
+  let maxId = 0; for (let i = 0; i < ids.count; i++) maxId = Math.max(maxId, ids.getX(i));
+  const offset = maxId < meshCount ? meshStart : 0;
+  const buckets = new Map(), remap = new Int32Array(pos.count).fill(-1), v = new THREE.Vector3();
+  const n = index ? index.count : pos.count;
+  for (let t = 0; t < n; t += 3) {
+    const a = index ? index.getX(t) : t;
+    const id = Math.round(ids.getX(a)) + offset;
+    let bk = buckets.get(id); if (!bk) buckets.set(id, bk = { p: [], n: [], i: [] });
+    for (let k = 0; k < 3; k++) {
+      const vi = index ? index.getX(t + k) : t + k;
+      let ni = remap[vi];
+      if (ni < 0) {
+        ni = remap[vi] = bk.p.length / 3;
+        v.fromBufferAttribute(pos, vi).applyMatrix4(mat); bk.p.push(v.x, v.y, v.z);
+        if (nor) { v.fromBufferAttribute(nor, vi).applyMatrix3(nmat).normalize(); bk.n.push(v.x, v.y, v.z); }
+      }
+      bk.i.push(ni);
+    }
+  }
+  const out = [];
+  for (const [id, bk] of buckets) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(bk.p, 3));
+    if (bk.n.length) geo.setAttribute('normal', new THREE.Float32BufferAttribute(bk.n, 3)); else geo.computeVertexNormals();
+    geo.setIndex(bk.p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(bk.i, 1) : new THREE.Uint16BufferAttribute(bk.i, 1));
+    geo.computeBoundingSphere(); geo.computeBoundingBox();
+    out.push([id, geo]);
+  }
+  return out;
+}
+
+function loadLayer(sys) {
+  const L = state.layers[sys];
+  if (L.loaded) return Promise.resolve();
+  if (L.loading) return L.loading;
+  renderLayers();
+  L.loading = new Promise((resolve, reject) => {
+    geoWaiters[sys] = async (chunks) => {
+      try {
+        await MeshoptDecoder.ready;
+        loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+        let n = 0;
+        for (const chunk of chunks) {
+          toast(`${SYS[sys].label} laden… ${Math.round((++n / chunks.length) * 100)}%`);
+          const gltf = await loader.parseAsync(b64ToBuf(chunk.glb), '');
+          gltf.scene.updateMatrixWorld(true);
+          let srcMesh; gltf.scene.traverse((o) => { if (o.isMesh) srcMesh = o; });
+          for (const [id, geo] of splitChunk(srcMesh, chunk.meshStart, chunk.meshCount)) {
+            const p = partByMesh.get(id);
+            if (!p) { geo.dispose(); continue; }
+            p.mat ??= new THREE.MeshStandardMaterial({ color: p.baseColor.clone(), roughness: sys === 'skeletal' ? 0.72 : 0.55, metalness: 0, side: THREE.DoubleSide });
+            const m = new THREE.Mesh(geo, p.mat); m.userData.part = p;
+            p.objs.push(m); root.add(m);
+            if (sys !== 'regions') pickables.push(m);
+          }
+          srcMesh.geometry.dispose();
+          await new Promise((r) => setTimeout(r));
+        }
+        L.loaded = true; toast(null); delete geoWaiters[sys];
+        refresh(); renderLayers(); resolve();
+      } catch (e) { reject(e); }
+    };
+    const inject = (attempt) => {
+      const s = document.createElement('script');
+      s.src = `data/geo-${sys}.js` + (attempt ? `?retry=${attempt}` : '');
+      s.onerror = () => {
+        s.remove();
+        if (attempt < 2) return setTimeout(() => inject(attempt + 1), 400);
+        toast(`Kon ${SYS[sys].label} niet laden`); L.loading = null; renderLayers(); reject(new Error(`${sys} kon niet laden`));
+      };
+      document.body.append(s);
+    };
+    toast(`${SYS[sys].label} downloaden…`);
+    inject(0);
+  });
+  return L.loading;
+}
+// Load several layers one after another (big files in parallel can stall small local servers)
+let loadQueue = Promise.resolve();
+function queueLayer(sys) { loadQueue = loadQueue.then(() => loadLayer(sys)).catch(() => {}); return loadQueue; }
+function toast(msg) { const t = $('#toast'); t.hidden = !msg; if (msg) t.textContent = msg; }
+
+/* ---------------- Unit geometry helpers ---------------- */
+function unitBox(u) {
+  const b = new THREE.Box3();
+  for (const pi of u.parts) for (const o of parts[pi].objs) b.union(o.geometry.boundingBox);
+  return b;
+}
+function unitLoaded(u) { return state.layers[u.sys].loaded; }
+
+/* ---------------- Visual state ---------------- */
+function partVisible(p) {
+  const L = state.layers[p.sys];
+  if (state.tab === 'quiz' && state.quizSys) return state.quizSys.has(p.sys) || p.sys === 'skeletal' && L.loaded; // faint skeleton for orientation
+  if (!L.on) return false;
+  if (state.tab === 'quiz') return true;
+  const u = unitOfPart(p);
+  if (state.isolated) return !!u && state.isolated.has(u);
+  return !(u && state.hidden.has(u));
+}
+function refresh() {
+  const markByPart = new Map();
+  for (const [u, m] of state.marks) for (const pi of u.parts) markByPart.set(pi, m);
+  const sel = new Set(state.selected ? state.selected.parts : []);
+  const hov = new Set(state.hover ? state.hover.parts : []);
+  for (const p of parts) {
+    if (!p.mat) continue;
+    const vis = partVisible(p);
+    for (const o of p.objs) o.visible = vis;
+    if (!vis) continue;
+    const mark = markByPart.get(p.i);
+    let col = p.baseColor, emi = 0;
+    if (mark) { col = COLORS[mark]; emi = 0.3; }
+    else if (sel.has(p.i)) { col = COLORS.selected; emi = 0.2; }
+    else if (hov.has(p.i)) { col = COLORS.hover; emi = 0.12; }
+    p.mat.color.copy(col); p.mat.emissive.copy(col).multiplyScalar(emi);
+    let op = state.quizSys ? 1 : state.layers[p.sys].opacity;
+    if (!mark) {
+      const u = unitOfPart(p);
+      if (state.quizSys && (!state.quizSys.has(p.sys) || (state.quizUnits && !(u && state.quizUnits.has(u))))) op = 0.08;
+      else if (state.ghost.has(p.i) || state.revealOthers) op = Math.min(op, 0.12);
+      else if (state.xray && !sel.has(p.i)) op = Math.min(op, 0.16);
+      else if (state.dimOthers) op = Math.min(op, 0.55);
+    }
+    const tr = op < 0.999;
+    p.mat.transparent = tr; p.mat.opacity = op; p.mat.depthWrite = !tr;
+    for (const o of p.objs) o.renderOrder = tr ? 2 : 0;
+  }
+}
+
+/* ---------------- Camera ---------------- */
+let camAnim = null;
+function flyTo(target, distance, dir) {
+  const from = { pos: camera.position.clone(), target: controls.target.clone() };
+  const d = (dir ? dir.clone() : camera.position.clone().sub(controls.target)).normalize();
+  camAnim = { from, to: { target: target.clone(), pos: target.clone().add(d.multiplyScalar(distance)) }, t0: performance.now(), dur: 650 };
+}
+function frameBox(box, pad = 1, dir) {
+  if (box.isEmpty()) return;
+  const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const r = Math.max(size.length() / 2, 0.03);
+  const fov = THREE.MathUtils.degToRad(camera.fov);
+  flyTo(c, Math.max((r * pad) / Math.sin(Math.min(fov, fov * camera.aspect) / 2), 0.1), dir);
+}
+function bestDir(u, box) {
+  const c = box.getCenter(new THREE.Vector3());
+  if (u.sys === 'skeletal' && u.group === 'Wervelkolom') return new THREE.Vector3(0.6, 0.2, -0.8);
+  const lateral = Math.abs(c.x) > 0.06 ? Math.sign(c.x) * 0.5 : 0;
+  const back = c.z < -0.02 && Math.abs(c.x) < 0.12 ? -1 : 1;
+  return new THREE.Vector3(lateral, 0.2, back);
+}
+function focusUnit(u, pad = 2.2, best = false) { const b = unitBox(u); frameBox(b, pad, best ? bestDir(u, b) : undefined); }
+function resetView() { flyTo(HOME.target, HOME.pos.distanceTo(HOME.target), HOME.pos.clone().sub(HOME.target)); }
+
+// Parts that enclose a (deep) unit: their box holds its centre and is larger. Used to see inside.
+function occluders(u) {
+  const b = unitBox(u), c = b.getCenter(new THREE.Vector3()), vol = volume(b), own = new Set(u.parts), out = new Set();
+  for (const p of parts) {
+    if (own.has(p.i) || !p.objs.length || !state.layers[p.sys].on) continue;
+    if (state.quizSys && !state.quizSys.has(p.sys)) continue;
+    for (const o of p.objs) {
+      const pb = o.geometry.boundingBox;
+      if (pb.containsPoint(c) && volume(pb) > vol * 1.2) { out.add(p.i); break; }
+    }
+  }
+  return out;
+}
+const volume = (b) => { const s = b.getSize(new THREE.Vector3()); return s.x * s.y * s.z; };
+
+/* ---------------- Picking ---------------- */
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pick(ev) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  for (const h of ray.intersectObjects(pickables, false)) {
+    const p = h.object.userData.part;
+    if (!h.object.visible || state.ghost.has(p.i)) continue;
+    if (p.mat.opacity < 0.1 && !state.xray) continue;
+    const u = unitOfPart(p);
+    if (!u) continue;
+    if (state.tab === 'quiz' && state.quizSys && (!state.quizSys.has(p.sys) || (state.quizUnits && !state.quizUnits.has(u)))) continue;
+    return u;
+  }
+  return null;
+}
+const tip = $('#tip');
+let downAt = null, lastTap = 0;
+canvas.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; controls.autoRotate = false; $('#btnSpin').classList.remove('on'); });
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' || e.buttons) { tip.hidden = true; return; }
+  const u = pick(e);
+  const allow = state.tab === 'explore' || quiz.revealHover;
+  const nu = allow ? u : null;
+  if (state.hover !== nu) { state.hover = nu; refresh(); }
+  canvas.style.cursor = u ? 'pointer' : '';
+  if (nu) {
+    const r = canvas.getBoundingClientRect();
+    tip.hidden = false; tip.replaceChildren(label(nu), ualt(nu) ? el('i', { textContent: '  ' + ualt(nu) }) : '');
+    tip.style.left = e.clientX - r.left + 'px'; tip.style.top = e.clientY - r.top + 'px';
+  } else tip.hidden = true;
+});
+canvas.addEventListener('pointerleave', () => { tip.hidden = true; if (state.hover) { state.hover = null; refresh(); } });
+canvas.addEventListener('pointerup', (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6) return;
+  const u = pick(e);
+  const now = performance.now(), dbl = now - lastTap < 320; lastTap = now;
+  if (state.tab === 'explore') { select(u); if (dbl && u) focusUnit(u); }
+  else quiz.onPick(u);
+});
+
+/* ---------------- Layers panel ---------------- */
+function renderLayers() {
+  const box = $('#layerRows'); box.replaceChildren();
+  for (const s of A.systems) {
+    const L = state.layers[s.id];
+    const cb = el('input', { type: 'checkbox', checked: L.on, disabled: state.tab === 'quiz' && state.quizSys?.has(s.id) });
+    cb.onchange = () => setLayer(s.id, cb.checked);
+    const st = L.loading && !L.loaded ? 'laden…' : (s.id === 'regions' ? '' : `${state.level === 'core' ? s.core : s.all}`);
+    const range = el('input', { type: 'range', min: 0.1, max: 1, step: 0.05, value: L.opacity, hidden: !L.on, title: 'Doorzichtigheid' });
+    range.oninput = () => { L.opacity = +range.value; refresh(); };
+    box.append(el('div', { className: 'layer' },
+      el('label', {}, cb, el('span', { className: 'dot', style: `background:${SYS_COLOR[s.id]}` }), s.label),
+      el('span', { className: 'st', textContent: st }), range));
+  }
+}
+async function setLayer(sys, on) {
+  state.layers[sys].on = on;
+  store.set('layers', Object.fromEntries(Object.entries(state.layers).map(([k, v]) => [k, v.on])));
+  renderLayers(); refresh();
+  if (on) await queueLayer(sys);
+}
+
+/* ---------------- Explore ---------------- */
+async function select(u, fly = false) {
+  state.selected = u; refresh(); renderInfo();
+  document.querySelectorAll('.item.on').forEach((x) => x.classList.remove('on'));
+  if (!u) return;
+  const it = document.querySelector(`.item[data-key="${u.key}"]`);
+  if (it) { it.classList.add('on'); const d = it.closest('details'); if (d) d.open = true; if (fly) it.scrollIntoView({ block: 'nearest' }); }
+  if (fly) {
+    if (!state.layers[u.sys].on) await setLayer(u.sys, true); else await loadLayer(u.sys);
+    state.hidden.delete(u); refresh(); focusUnit(u);
+  }
+}
+function renderInfo() {
+  const box = $('#info'); box.replaceChildren();
+  const u = state.selected;
+  if (!u) {
+    box.append(el('div', { className: 'card' },
+      el('h2', { textContent: 'Het menselijk lichaam' }),
+      el('p', { className: 'empty', textContent: 'Zet lagen aan of uit linksboven in beeld. Beweeg over het model voor namen, klik voor details, of kies iets uit de lijst. Basis toont de kernstof; Alles toont elk los onderdeel.' }),
+      state.isolated || state.hidden.size ? el('div', { className: 'row' }, el('button', { className: 'btn', textContent: 'Alles weer tonen', onclick: showAll })) : ''));
+    return;
+  }
+  const same = units.filter((x) => x.name === u.name && x.sys === u.sys && (state.level === 'core' ? x.core : x.isLeaf)).length;
+  box.append(el('div', { className: 'card' },
+    el('h2', { textContent: uname(u) }),
+    ualt(u) ? el('div', { className: 'alt', textContent: ualt(u) }) : '',
+    el('div', { className: 'meta', textContent: [u.side && SIDE_NL[u.side], u.sub, u.group, SYS[u.sys].label].filter(Boolean).join(' · ') + (same > 1 ? ` · ${same}× in het lichaam` : '') }),
+    u.desc ? el('p', { textContent: u.desc }) : '',
+    el('div', { className: 'row' },
+      el('button', { className: 'btn primary', textContent: 'Inzoomen', onclick: () => focusUnit(u) }),
+      el('button', { className: 'btn', textContent: state.isolated ? 'Alles tonen' : 'Isoleren', onclick: () => {
+        if (state.isolated) showAll(); else { state.isolated = new Set([u]); refresh(); renderInfo(); focusUnit(u); }
+      } }),
+      el('button', { className: 'btn', textContent: 'Verbergen', onclick: () => { state.hidden.add(u); state.isolated?.delete(u); select(null); } }))));
+}
+function showAll() { state.isolated = null; state.hidden.clear(); refresh(); renderInfo(); }
+
+function renderListSys() {
+  const c = $('#listSys'); c.replaceChildren();
+  for (const s of QUIZ_SYS) c.append(el('button', { className: 'chip' + (state.listSys === s.id ? ' on' : ''), onclick: () => { state.listSys = s.id; renderListSys(); renderList(); } },
+    el('span', { className: 'dot', style: `background:${SYS_COLOR[s.id]}` }), s.label));
+}
+function itemFor(u) {
+  const it = el('button', { className: 'item' + (state.selected === u ? ' on' : '') },
+    el('span', { className: 'nm', textContent: uname(u) }), u.side ? el('span', { className: 'side', textContent: u.side === 'left' ? 'L' : 'R' }) : '');
+  it.dataset.key = u.key;
+  it.onclick = () => select(u, true);
+  it.onmouseenter = () => { if (unitLoaded(u)) { state.hover = u; refresh(); } };
+  it.onmouseleave = () => { state.hover = null; refresh(); };
+  return it;
+}
+const LIST_CAP = 250;
+function renderList() {
+  const q = $('#search').value.trim().toLowerCase();
+  const list = $('#list'); list.replaceChildren();
+  const pool = levelUnits();
+  if (q) {
+    const hits = pool.filter((u) => `${u.name} ${u.la || ''} ${u.sub} ${u.group}`.toLowerCase().includes(q));
+    $('#listSys').hidden = true;
+    if (!hits.length) { list.append(el('p', { className: 'empty', textContent: state.level === 'core' ? 'Niets gevonden in Basis. Probeer detailniveau Alles.' : 'Niets gevonden.' })); return; }
+    for (const s of QUIZ_SYS) {
+      const sh = hits.filter((u) => u.sys === s.id); if (!sh.length) continue;
+      list.append(el('div', { className: 'sub', style: 'margin-left:0', textContent: `${s.label} · ${sh.length}` }));
+      for (const u of sh.slice(0, 60)) list.append(itemFor(u));
+    }
+    return;
+  }
+  $('#listSys').hidden = false;
+  const su = pool.filter((u) => u.sys === state.listSys);
+  const groups = [...new Set(su.map((u) => u.group))];
+  for (const g of groups) {
+    const gu = su.filter((u) => u.group === g).sort((a, b) => (a.sub || '').localeCompare(b.sub || '') || uname(a).localeCompare(uname(b)) || (a.side || '').localeCompare(b.side || ''));
+    const det = el('details', { className: 'grp' }, el('summary', {}, el('span', { textContent: g || SYS[state.listSys].label }), el('span', { className: 'n', textContent: gu.length })));
+    det.addEventListener('toggle', () => {
+      if (!det.open || det.dataset.filled) return;
+      det.dataset.filled = 1;
+      let sub = null, n = 0;
+      for (const u of gu) {
+        if (++n > LIST_CAP) { det.append(el('p', { className: 'empty', style: 'margin-left:16px', textContent: `…en ${gu.length - LIST_CAP} meer. Gebruik zoeken.` })); break; }
+        if (u.sub !== sub) { sub = u.sub; if (sub) det.append(el('div', { className: 'sub', textContent: sub })); }
+        det.append(itemFor(u));
+      }
+    });
+    list.append(det);
+  }
+}
+$('#search').addEventListener('input', renderList);
+
+/* ---------------- Preferences ---------------- */
+function renderPrefs() {
+  for (const b of $('#segLevel').children) b.classList.toggle('on', b.dataset.v === state.level);
+  for (const b of $('#segLang').children) b.classList.toggle('on', b.dataset.v === state.lang);
+}
+$('#segLevel').onclick = (e) => {
+  const v = e.target.dataset.v; if (!v || v === state.level) return;
+  state.level = v; store.set('level', v);
+  state.selected = null; state.isolated = null; state.hidden.clear();
+  renderPrefs(); renderLayers(); renderList(); renderInfo(); refresh();
+  if (state.tab === 'quiz' && !quiz.running) quiz.renderSetup();
+};
+$('#segLang').onclick = (e) => {
+  const v = e.target.dataset.v; if (!v || v === state.lang) return;
+  state.lang = v; store.set('lang', v);
+  renderPrefs(); renderList(); renderInfo();
+  if (state.tab === 'quiz' && !quiz.running) quiz.renderSetup();
+};
+
+/* ---------------- Views & tools ---------------- */
+const box3 = (x0, y0, z0, x1, y1, z1) => new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+const VIEWS = [
+  ['Heel lichaam', () => resetView()],
+  ['Hoofd', () => frameBox(box3(-0.1, 1.5, -0.1, 0.1, 1.76, 0.12), 1.25, new THREE.Vector3(0.35, 0.1, 1))],
+  ['Borst', () => frameBox(box3(-0.17, 1.1, -0.1, 0.17, 1.45, 0.12), 1.0, new THREE.Vector3(0, 0.1, 1))],
+  ['Buik', () => frameBox(box3(-0.16, 0.88, -0.1, 0.16, 1.15, 0.12), 1.0, new THREE.Vector3(0, 0.15, 1))],
+  ['Bekken', () => frameBox(box3(-0.17, 0.72, -0.1, 0.17, 0.98, 0.12), 1.0, new THREE.Vector3(0, 0.15, 1))],
+  ['Arm', () => frameBox(box3(-0.34, 0.75, -0.08, -0.14, 1.45, 0.1), 0.9, new THREE.Vector3(-0.4, 0.1, 1))],
+  ['Been', () => frameBox(box3(-0.17, 0, -0.1, 0, 0.9, 0.15), 0.9, new THREE.Vector3(-0.3, 0.1, 1))],
+  ['Rug', () => frameBox(box3(-0.2, 0.75, -0.12, 0.2, 1.5, 0.05), 1.0, new THREE.Vector3(0, 0.1, -1))],
+];
+for (const [name, fn] of VIEWS) $('#views').append(el('button', { textContent: name, onclick: fn }));
+$('#btnXray').onclick = () => { state.xray = !state.xray; $('#btnXray').classList.toggle('on', state.xray); refresh(); };
+$('#btnSpin').onclick = () => { controls.autoRotate = !controls.autoRotate; $('#btnSpin').classList.toggle('on', controls.autoRotate); };
+$('#btnReset').onclick = resetView;
+
+/* ---------------- Tabs ---------------- */
+function setTab(t) {
+  state.tab = t;
+  $('#tabExplore').classList.toggle('on', t === 'explore'); $('#tabQuiz').classList.toggle('on', t === 'quiz');
+  $('#paneExplore').hidden = t !== 'explore'; $('#paneQuiz').hidden = t !== 'quiz';
+  state.hover = null; tip.hidden = true;
+  if (t === 'explore') { quiz.stop(); $('#hint').hidden = false; $('#layers').open = true; renderInfo(); }
+  else { state.selected = null; quiz.renderSetup(); $('#hint').hidden = true; }
+  renderLayers(); refresh();
+}
+$('#tabExplore').onclick = () => setTab('explore');
+$('#tabQuiz').onclick = () => setTab('quiz');
+
+/* ---------------- Quiz ---------------- */
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const banner = $('#banner');
+function setBanner(k, v) { if (!k) { banner.hidden = true; return; } banner.hidden = false; banner.querySelector('.k').textContent = k; banner.querySelector('.v').textContent = v; }
+
+const quiz = {
+  cfg: { mode: 'find', systems: new Set(['skeletal']), groups: null, length: 20, strict: false, ...store.get('quizcfg', {}) },
+  running: false, revealHover: false, questions: [], i: 0, score: 0, streak: 0, best: 0, missed: [], answered: false,
+
+  unitsFor(sysSet, groups) {
+    return levelUnits().filter((u) => u.quiz && sysSet.has(u.sys) && (!groups || groups.has(u.sys + '|' + u.group)));
+  },
+  pool() {
+    const list = this.unitsFor(this.cfg.systems, this.cfg.groups);
+    if (this.cfg.strict) return list.map((u) => ({ label: label(u), units: [u], name: u.name }));
+    const by = new Map();
+    for (const u of list) { const k = u.sys + '|' + u.name; if (!by.has(k)) by.set(k, { name: u.name, units: [] }); by.get(k).units.push(u); }
+    return [...by.values()].map((q) => ({ ...q, get label() { return uname(q.units[0]); } }));
+  },
+  saveCfg() { store.set('quizcfg', { mode: this.cfg.mode, length: this.cfg.length, strict: this.cfg.strict }); },
+
+  renderSetup() {
+    this.stop(); refresh();
+    const p = $('#paneQuiz'); p.replaceChildren();
+    const c = this.cfg;
+    const modeBtn = (id, title, desc) => el('button', { className: c.mode === id ? 'on' : '', onclick: () => { c.mode = id; this.saveCfg(); this.renderSetup(); } },
+      el('b', { textContent: title }), el('span', { textContent: desc }));
+    p.append(el('div', { className: 'label', textContent: 'Soort quiz' }),
+      el('div', { className: 'mode' },
+        modeBtn('find', 'Aanwijzen', 'Je krijgt een naam en klikt de structuur aan op het 3D-model.'),
+        modeBtn('name', 'Benoemen', 'Een structuur licht op; jij kiest de juiste naam.')));
+
+    p.append(el('div', { className: 'label', textContent: 'Stelsels' }));
+    const sc = el('div', { className: 'chips' });
+    for (const s of QUIZ_SYS) {
+      const n = this.unitsFor(new Set([s.id]), null).length;
+      sc.append(el('button', { className: 'chip' + (c.systems.has(s.id) ? ' on' : ''), disabled: !n, onclick: () => {
+        c.systems.has(s.id) ? c.systems.delete(s.id) : c.systems.add(s.id); c.groups = null; this.renderSetup();
+      } }, el('span', { className: 'dot', style: `background:${SYS_COLOR[s.id]}` }), s.label));
+    }
+    p.append(sc);
+
+    // Sub-groups of the chosen systems
+    const all = this.unitsFor(c.systems, null);
+    const gkeys = [...new Set(all.map((u) => u.sys + '|' + u.group))];
+    if (gkeys.length > 1) {
+      p.append(el('div', { className: 'label', textContent: 'Onderdelen' }));
+      const gc = el('div', { className: 'chips' });
+      const allOn = !c.groups;
+      gc.append(el('button', { className: 'chip' + (allOn ? ' on' : ''), textContent: 'Alle', onclick: () => { c.groups = null; this.renderSetup(); } }));
+      for (const g of gkeys) {
+        const on = !allOn && c.groups.has(g);
+        gc.append(el('button', { className: 'chip' + (on ? ' on' : ''), onclick: () => {
+          if (allOn) c.groups = new Set([g]); else { on ? c.groups.delete(g) : c.groups.add(g); if (!c.groups.size) c.groups = null; }
+          this.renderSetup();
+        } }, g.split('|')[1] || SYS[g.split('|')[0]].label));
+      }
+      p.append(gc);
+    }
+
+    p.append(el('label', { className: 'toggle' }, 'Links en rechts tellen als aparte structuren',
+      el('input', { type: 'checkbox', checked: c.strict, onchange: (e) => { c.strict = e.target.checked; this.saveCfg(); this.renderSetup(); } })));
+
+    const total = this.pool().length;
+    p.append(el('div', { className: 'label', textContent: 'Aantal vragen' }));
+    const seg = el('div', { className: 'seg' });
+    for (const n of [10, 20, 50, 0]) seg.append(el('button', { className: c.length === n ? 'on' : '', textContent: n === 0 ? `Alle (${total})` : String(n),
+      onclick: () => { c.length = n; this.saveCfg(); this.renderSetup(); } }));
+    p.append(seg);
+    const best = store.get('best', {})[this.key()];
+    p.append(el('p', { className: 'empty', style: 'margin-top:14px', textContent:
+      `${total} verschillende structuren (detailniveau ${state.level === 'core' ? 'Basis' : 'Alles'}).${best != null ? ` Je beste score: ${best}%.` : ''}` }));
+    p.append(el('button', { className: 'btn primary', style: 'width:100%;margin-top:4px;padding:11px', textContent: 'Start quiz', disabled: !total, onclick: () => this.start() }));
+  },
+
+  key() { return [this.cfg.mode, state.level, [...this.cfg.systems].sort().join('+'), this.cfg.groups ? [...this.cfg.groups].sort().join('+') : '*', this.cfg.strict ? 's' : 'n'].join('|'); },
+
+  async start(list) {
+    const pool = this.pool();
+    const n = this.cfg.length === 0 ? pool.length : Math.min(this.cfg.length, pool.length);
+    this.questions = list ? shuffle([...list]) : shuffle(pool).slice(0, n);
+    Object.assign(this, { running: true, i: 0, score: 0, streak: 0, best: 0, missed: [] });
+    for (const s of this.cfg.systems) if (!state.layers[s].on) state.layers[s].on = true;
+    $('#paneQuiz').replaceChildren(el('p', { className: 'empty', textContent: 'Lagen laden…' }));
+    for (const s of this.cfg.systems) await loadLayer(s);
+    state.quizSys = new Set(this.cfg.systems);
+    state.quizUnits = this.cfg.groups ? new Set(this.unitsFor(this.cfg.systems, this.cfg.groups)) : null;
+    $('#layers').open = false;
+    renderLayers();
+    // Frame everything that is being quizzed (not just the questions, which would give answers away)
+    const qb = new THREE.Box3(); for (const u of this.unitsFor(this.cfg.systems, this.cfg.groups)) qb.union(unitBox(u));
+    frameBox(qb, 1.05, new THREE.Vector3(0, 0.12, 1));
+    this.ask();
+  },
+  stop() {
+    this.running = false; this.revealHover = false; this.clearMarks(); setBanner(null);
+    state.quizSys = null; state.quizUnits = null;
+  },
+  clearMarks() { state.marks.clear(); state.ghost.clear(); state.dimOthers = false; state.revealOthers = false; },
+
+  ask() {
+    const q = this.questions[this.i];
+    this.answered = false; this.revealHover = false; this.clearMarks();
+    const p = $('#paneQuiz'); p.replaceChildren(this.header());
+    const shown = q.units[Math.random() * q.units.length | 0];
+    const occ = occluders(shown);
+    if (this.cfg.mode === 'find') {
+      for (const pi of occ) state.ghost.add(pi);
+      p.append(el('div', { className: 'card' },
+        el('div', { className: 'prompt', textContent: 'Klik deze structuur aan op het model' }),
+        el('div', { className: 'prompt-name', textContent: q.label }),
+        el('div', { className: 'meta', style: 'margin:4px 0 0', textContent: [
+          !this.cfg.strict && q.units.length > 1 ? `Er zijn er ${q.units.length}; elke telt.` : '',
+          occ.size ? 'Ligt diep: omliggende structuren zijn doorzichtig gemaakt.' : ''].filter(Boolean).join(' ') })));
+      setBanner('Wijs aan', q.label);
+    } else {
+      for (const u of (this.cfg.strict ? q.units : [shown])) state.marks.set(u, 'target');
+      for (const pi of occ) state.ghost.add(pi);
+      state.dimOthers = true;
+      focusUnit(shown, 3.2, true);
+      p.append(el('div', { className: 'card' },
+        el('div', { className: 'prompt', textContent: 'Welke structuur licht oranje op?' }),
+        el('div', { className: 'opts' }, ...this.options(q).map((o, k) =>
+          el('button', { className: 'opt', onclick: (e) => this.answerName(o, e.currentTarget) }, el('kbd', { textContent: k + 1 }), el('span', { textContent: o.label }))))));
+      setBanner('Benoem de', 'oranje structuur');
+    }
+    p.append(el('div', { id: 'fb' }));
+    p.append(el('div', { className: 'row', style: 'margin-top:14px' },
+      el('button', { className: 'btn ghost', textContent: 'Overslaan', id: 'btnSkip', onclick: () => this.skip() }),
+      el('button', { className: 'btn ghost', textContent: 'Stoppen', onclick: () => this.finish() })));
+    refresh();
+  },
+
+  header() {
+    return el('div', {},
+      el('div', { className: 'qhead' },
+        el('span', {}, 'Vraag ', el('b', { textContent: `${this.i + 1}` }), ` van ${this.questions.length}`),
+        el('span', {}, 'Score ', el('b', { textContent: this.score }), this.streak > 1 ? `  ·  🔥 ${this.streak}` : '')),
+      el('div', { className: 'bar' }, el('i', { style: `width:${(this.i / this.questions.length) * 100}%` })));
+  },
+
+  options(q) {
+    const u0 = q.units[0];
+    // Distractors come from the same level/system; prefer the same sub-group, then group
+    const cand = this.cfg.strict
+      ? levelUnits().filter((u) => u.quiz && u.sys === u0.sys).map((u) => ({ label: label(u), units: [u], name: u.name }))
+      : [...new Map(levelUnits().filter((u) => u.quiz && u.sys === u0.sys).map((u) => [u.name, { label: uname(u), units: [u], name: u.name }])).values()];
+    const others = cand.filter((x) => x.label !== q.label);
+    const mirror = this.cfg.strict ? others.filter((x) => x.name === q.name) : [];
+    const tiers = [mirror, others.filter((x) => x.units[0].sub === u0.sub && x.units[0].group === u0.group),
+      others.filter((x) => x.units[0].group === u0.group), others].map((t) => shuffle([...t]));
+    const picks = [];
+    for (const x of tiers.flat()) { if (picks.length >= 3) break; if (!picks.some((p) => p.label === x.label)) picks.push(x); }
+    return shuffle([{ label: q.label, units: q.units }, ...picks]);
+  },
+
+  answerName(o, btn) {
+    if (this.answered) return;
+    const q = this.questions[this.i];
+    const ok = o.label === q.label;
+    document.querySelectorAll('.opt').forEach((b) => { b.disabled = true; if (b.lastChild.textContent === q.label) b.classList.add('good'); });
+    if (!ok) btn.classList.add('bad');
+    for (const u of state.marks.keys()) state.marks.set(u, ok ? 'good' : 'bad');
+    refresh();
+    this.result(ok, q, ok ? '' : `Het is: ${q.label}.`);
+  },
+
+  onPick(u) {
+    if (!this.running || this.cfg.mode !== 'find' || this.answered || !u) return;
+    const q = this.questions[this.i];
+    const ok = q.units.includes(u);
+    this.clearMarks();
+    if (ok) state.marks.set(u, 'good');
+    else {
+      state.marks.set(u, 'bad');
+      for (const t of q.units) state.marks.set(t, 'good');
+      state.revealOthers = true;
+      const ub = unitBox(u), uc = ub.getCenter(new THREE.Vector3());
+      const near = q.units.reduce((a, c) => (unitBox(c).getCenter(new THREE.Vector3()).distanceTo(uc) < unitBox(a).getCenter(new THREE.Vector3()).distanceTo(uc) ? c : a));
+      frameBox(unitBox(near).union(ub), 1.4);
+    }
+    refresh();
+    this.result(ok, q, ok ? '' : `Je klikte: ${label(u)}. ${q.label} is groen.`);
+  },
+
+  result(ok, q, msg) {
+    this.answered = true; this.revealHover = true;
+    if (ok) { this.score++; this.streak++; this.best = Math.max(this.best, this.streak); } else { this.streak = 0; this.missed.push(q); }
+    const u0 = q.units[0];
+    const extra = [ualt(u0), u0.desc || [u0.sub, u0.group].filter(Boolean).join(' · ')].filter(Boolean);
+    const fb = $('#fb'); fb.replaceChildren(el('div', { className: 'feedback ' + (ok ? 'good' : 'bad') },
+      ok ? (this.streak > 2 ? `Goed! ${this.streak} op rij` : 'Goed!') : 'Helaas', msg ? el('small', { textContent: msg }) : '',
+      ...extra.map((t) => el('small', { textContent: t }))));
+    const last = this.i === this.questions.length - 1;
+    const next = el('button', { className: 'btn primary', textContent: last ? 'Bekijk resultaat' : 'Volgende  ↵', style: 'width:100%;margin-top:10px', onclick: () => this.next() });
+    fb.append(next); $('#btnSkip').hidden = true;
+    setBanner(ok ? 'Goed' : 'Antwoord', q.label);
+    next.focus({ preventScroll: true });
+    $('.qhead').replaceWith(this.header().firstChild);
+  },
+  skip() { this.streak = 0; this.missed.push(this.questions[this.i]); this.next(); },
+  next() { if (this.i < this.questions.length - 1) { this.i++; this.ask(); } else this.finish(); },
+
+  finish() {
+    const done = this.i + (this.answered ? 1 : 0), total = this.questions.length;
+    this.running = false; this.clearMarks(); setBanner(null);
+    const pct = total ? Math.round((this.score / total) * 100) : 0;
+    if (done === total) { const b = store.get('best', {}); if (!(b[this.key()] >= pct)) { b[this.key()] = pct; store.set('best', b); } }
+    for (const q of this.missed) for (const u of q.units) state.marks.set(u, 'bad');
+    refresh();
+    const p = $('#paneQuiz'); p.replaceChildren();
+    p.append(el('div', { className: 'card' },
+      el('div', { className: 'prompt', textContent: done < total ? `Gestopt na ${done} van ${total}` : 'Quiz klaar' }),
+      el('div', { className: 'big', textContent: pct + '%' }),
+      el('p', { textContent: `${this.score} van ${total} goed · langste reeks ${this.best}` }),
+      el('div', { className: 'row' },
+        this.missed.length ? el('button', { className: 'btn primary', textContent: `${this.missed.length} fouten oefenen`, onclick: () => this.start(this.missed.slice()) }) : '',
+        el('button', { className: 'btn', textContent: 'Nieuwe quiz', onclick: () => this.renderSetup() }))));
+    if (this.missed.length) {
+      p.append(el('div', { className: 'label', textContent: 'Fout of overgeslagen (rood). Klik om te bekijken' }));
+      for (const q of this.missed) p.append(el('button', { className: 'item', style: 'padding-left:8px', textContent: q.label, onclick: () => {
+        state.marks.clear(); state.ghost.clear(); for (const u of q.units) state.marks.set(u, 'target');
+        for (const pi of occluders(q.units[0])) state.ghost.add(pi);
+        refresh(); focusUnit(q.units[0], 2.6, true);
+      } }));
+    }
+    this.revealHover = true;
+  },
+};
+quiz.cfg.systems = new Set(quiz.cfg.systems instanceof Set ? quiz.cfg.systems : ['skeletal']);
+
+document.addEventListener('keydown', (e) => {
+  if (state.tab !== 'quiz' || !quiz.running || e.target.tagName === 'INPUT') return;
+  if (quiz.cfg.mode === 'name' && !quiz.answered && /^[1-4]$/.test(e.key)) document.querySelectorAll('.opt')[+e.key - 1]?.click();
+  else if (e.key === 'Enter' && quiz.answered) { e.preventDefault(); quiz.next(); }
+});
+
+/* ---------------- Loop & start ---------------- */
+function tick(now) {
+  if (camAnim) {
+    const t = Math.min(1, (now - camAnim.t0) / camAnim.dur), k = 1 - Math.pow(1 - t, 3);
+    camera.position.lerpVectors(camAnim.from.pos, camAnim.to.pos, k);
+    controls.target.lerpVectors(camAnim.from.target, camAnim.to.target, k);
+    if (t >= 1) camAnim = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+resize(); requestAnimationFrame(tick);
+const savedLayers = store.get('layers', null);
+if (savedLayers) for (const [k, v] of Object.entries(savedLayers)) if (state.layers[k]) state.layers[k].on = v;
+renderPrefs(); renderLayers(); renderListSys(); renderList(); renderInfo();
+(async () => { for (const s of A.systems) if (state.layers[s.id].on) await loadLayer(s.id); })().then(() => {
+  $('#loading').remove(); refresh();
+  window.__osteo = { state, quiz, units, parts, camera, controls, loadLayer, setLayer };
+}).catch((err) => { console.error(err); $('#loadMsg').textContent = 'Kon het model niet laden: ' + err.message; });
+</script>
+</body>
+</html>
